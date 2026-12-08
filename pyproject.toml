@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "md-lines"
+dynamic = ["version"]
+description = "Print lines START to END of a plain text file."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Go Nakamaru" }]
+
+[project.scripts]
+md-lines = "md_lines:main"
+
+[tool.setuptools]
+package-dir = {"" = "skills/md-lines"}
+py-modules = ["md_lines"]
+
+[tool.setuptools.dynamic]
+version = {attr = "md_lines.__version__"}
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["pytest", "ruff==0.16.0"]

@@ -1,0 +1,3 @@
+good
+bad ÿþ byte
+end
