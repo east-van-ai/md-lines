@@ -7,18 +7,18 @@
 # ==============================================
 
 Print lines START to END of a plain text file, counted from 1, both ends
-included. Lines are numbered as md-outline numbers them, and a range it
-prints works as is: md-lines FILE L12-L40 reads the same lines as
+included. A line ends at a newline and nowhere else. A range also comes
+in GitHub's form: md-lines FILE L12-L40 reads the same lines as
 md-lines FILE 12 40.
 
 output:
     The lines, each ending in a newline. A trailing carriage return and a
-    leading byte order mark are dropped, and stray bytes print as U+FFFD.
-    An END past the last line reads to the last line.
+    leading byte order mark are dropped. An END past the last line reads
+    to the last line.
 
 exit codes:
     0:     success, this help, and --version
-    1:     FILE is missing, a directory, or unreadable
+    1:     FILE is missing, a directory, unreadable, or not UTF-8 in the range
     2:     a bad argument, or a START past the last line
 """
 
@@ -27,7 +27,7 @@ import os
 import re
 import sys
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 RANGE = re.compile(r"L([0-9]+)-L([0-9]+)")
 WHOLE = re.compile(r"-?[0-9]+")
@@ -51,18 +51,28 @@ def open_file(path):
 
 def iter_lines(handle):
     """
-    Yield each line of an open binary file, decoded, the way md-outline numbers them.
+    Yield each line of an open binary file as bytes.
 
     Splits on \\n only and strips one trailing \\r per line. A final newline
-    adds no line. A BOM on line 1 is dropped, and stray bytes become U+FFFD.
-    Reads one line at a time.
+    adds no line. Reads one line at a time, and decodes nothing.
     """
-    encoding = "utf-8-sig"
     for raw in handle:
         raw = raw[:-1] if raw.endswith(b"\n") else raw
-        raw = raw[:-1] if raw.endswith(b"\r") else raw
-        yield raw.decode(encoding, errors="replace")
-        encoding = "utf-8"
+        yield raw[:-1] if raw.endswith(b"\r") else raw
+
+
+def decode_line(raw, number, path):
+    """
+    Return line NUMBER of PATH decoded as UTF-8, dropping a BOM on line 1.
+
+    Raises OSError with the message the command line prints when the line is
+    not UTF-8. UnicodeDecodeError is a ValueError, which the command line
+    reports as a bad argument, so it never escapes.
+    """
+    try:
+        return raw.decode("utf-8-sig" if number == 1 else "utf-8")
+    except UnicodeDecodeError:
+        raise OSError(f"{path} is not UTF-8 text (line {number})") from None
 
 
 def whole_number(token, name):
@@ -76,9 +86,9 @@ def parse_range(start, end):
     """
     Return (start, end) from the tokens after FILE.
 
-    Two tokens are START and END. One token is a range exactly as md-outline
-    prints it, L<start>-L<end>: GitHub's line-range form, as in a link to
-    #L41-L77, so people and models read it as lines. Raises ValueError with
+    Two tokens are START and END. One token is a range, L<start>-L<end>:
+    GitHub's line-range form, as in a link to #L41-L77, so people and
+    models read it as lines. Raises ValueError with
     the message the command line prints.
     """
     if start is None:
@@ -106,20 +116,21 @@ def too_short(count):
 
 def md_lines(path: str, start: int, end: int):
     """
-    Read lines START to END of a text file, after md-outline gives their range.
+    Read lines START to END of a text file.
 
     Returns the lines as text, each ending in a newline. An END past the last
     line reads to the last line. Raises ValueError for a bad range or a START
-    past the last line, and OSError when PATH is missing, a directory, or
-    unreadable, each with the message the command line prints.
+    past the last line, and OSError when PATH is missing, a directory,
+    unreadable, or not UTF-8 between START and END, each with the message
+    the command line prints. Lines before START are skipped undecoded.
     """
     check_range(start, end)
     picked = []
     count = 0
     with open_file(path) as handle:
-        for count, text in enumerate(iter_lines(handle), 1):
+        for count, raw in enumerate(iter_lines(handle), 1):
             if count >= start:
-                picked.append(text + "\n")
+                picked.append(decode_line(raw, count, path) + "\n")
             if count == end:
                 break
     if count < start:

@@ -2,9 +2,8 @@
 
 ![CI](https://github.com/east-van-ai/md-lines/actions/workflows/ci.yaml/badge.svg)
 
-Print lines START to END of a text file, and nothing else. It is the
-second half of a two-step read: md-outline hands over the map, and md-lines
-reads the one section that matters.
+Print lines START to END of a text file, and nothing else. Read the one
+section that matters, and leave the rest of the file unread.
 
 ## Why
 
@@ -17,22 +16,22 @@ md-outline docs/DESIGN.md
 ```
 
 ```text
-L1-L145 # md-lines DESIGN
-L3-L21 ## The boundary
-L22-L37 ## Line numbers
-L38-L51 ## Reading on demand
-L52-L66 ## Bounds
-L67-L103 ## The command line
-L98-L103 ### Exit codes
-L104-L119 ## One file
-L120-L130 ## Tests
-L131-L145 ## Use of AI
+L1-L153 # md-lines DESIGN
+L3-L22 ## The boundary
+L23-L37 ## Line numbers
+L38-L60 ## Reading on demand
+L61-L75 ## Bounds
+L76-L111 ## The command line
+L105-L111 ### Exit codes
+L112-L127 ## One file
+L128-L138 ## Tests
+L139-L153 ## Use of AI
 ```
 
 md-lines takes a range straight from that outline, exactly as printed:
 
 ```bash
-md-lines docs/DESIGN.md L52-L66
+md-lines docs/DESIGN.md L61-L75
 ```
 
 ```text
@@ -54,13 +53,15 @@ nothing, as `sed -n` does, would hide that.
 
 ## What it promises
 
-- **The same line numbers as md-outline.** A range from one tool lands on
-  the same lines in the other, CRLF files and stray bytes included.
+- **The line numbers `grep -n` gives.** A line ends at a newline and
+  nowhere else, CRLF files included.
 - **It reads only what it prints.** It stops at END, so a ten-line read of a
   huge log costs ten lines.
+- **It never prints garbage.** A byte that is not UTF-8 inside the range
+  stops the read, so what prints is what the file holds.
 - **A wrong range says so.** An END past the last line reads to the end. A
   START past it is refused, with the file's real length.
-- **Any text file.** The name follows md-outline, but nothing here is
+- **Any text file.** The name says Markdown, but nothing here is
   Markdown-specific.
 
 ## Install

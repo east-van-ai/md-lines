@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "skills" / "md-lines" / "md_lines.py"
 FIXTURES = ROOT / "fixtures"
 
-# Line counts taken once from md-outline 0.2.0's read_lines.
+# Line counts, one per \n, as grep -c '' counts them.
 COUNTS = {
     "bom.txt": 2,
     "crlf.txt": 3,
@@ -21,7 +21,6 @@ COUNTS = {
     "lone-cr.txt": 2,
     "no-final-newline.txt": 3,
     "sections.md": 22,
-    "stray-bytes.txt": 3,
 }
 
 # One range per splitting fixture, and the exact bytes it prints.
@@ -31,7 +30,7 @@ RANGES = [
     ("crlf.txt", 2, 3, b"two\nthree\n"),
     ("bom.txt", 1, 1, b"first\n"),
     ("no-final-newline.txt", 3, 3, b"gamma\n"),
-    ("stray-bytes.txt", 2, 2, "bad �� byte\n".encode()),
+    ("replacement-char.txt", 2, 2, "keep \ufffd this\n".encode()),
     ("line-separators.txt", 1, 3, "tab\x0bvt\nfs\x1cgs\nls ps end\n".encode()),
 ]
 
@@ -48,7 +47,7 @@ def run(*args, timeout=10):
 
 @pytest.mark.parametrize("name", sorted(COUNTS))
 def test_count(name):
-    """A whole-file read prints as many lines as md-outline counts."""
+    """A whole-file read prints as many lines as the file holds."""
     result = run(FIXTURES / name, 1, 1000000)
     assert result.returncode == 0
     assert result.stderr == b""
@@ -57,10 +56,44 @@ def test_count(name):
 
 @pytest.mark.parametrize("name, start, end, expected", RANGES)
 def test_range_bytes(name, start, end, expected):
-    """A range prints its lines with \\r and the BOM stripped, U+FFFD in place."""
+    """A range prints its lines with \\r and the BOM stripped."""
     result = run(FIXTURES / name, start, end)
     assert result.returncode == 0
     assert result.stdout == expected
+
+
+@pytest.mark.parametrize("start, end, expected", [(1, 1, b"good\n"), (3, 3, b"end\n")])
+def test_bad_byte_outside_range(start, end, expected):
+    """A bad byte before START or past END goes unseen."""
+    result = run(FIXTURES / "stray-bytes.txt", start, end)
+    assert result.returncode == 0
+    assert result.stdout == expected
+
+
+@pytest.mark.parametrize("start, end", [(2, 2), (1, 3)])
+def test_bad_byte_in_range(start, end):
+    """A bad byte inside the range is refused, and nothing is printed."""
+    path = FIXTURES / "stray-bytes.txt"
+    result = run(path, start, end)
+    assert result.returncode == 1
+    assert result.stdout == b""
+    assert result.stderr == f"md_lines.py: {path} is not UTF-8 text (line 2)\n".encode()
+
+
+def test_bad_byte_counted_past():
+    """A START past the last line counts a bad line without decoding it."""
+    result = run(FIXTURES / "stray-bytes.txt", 4, 4)
+    assert result.returncode == 2
+    assert result.stderr.endswith(b"error: the file has 3 lines\n")
+
+
+def test_bad_byte_after_bom(tmp_path):
+    """A bad byte on line 1 is refused, BOM or not."""
+    path = tmp_path / "bom-bad.txt"
+    path.write_bytes(b"\xef\xbb\xbfok \xff\n")
+    result = run(path, 1, 1)
+    assert result.returncode == 1
+    assert result.stderr.endswith(b"is not UTF-8 text (line 1)\n")
 
 
 def outline():
@@ -75,7 +108,7 @@ def outline():
 
 @pytest.mark.parametrize("start, end, heading", outline())
 def test_outline_parity(start, end, heading):
-    """Each md-outline range starts on its heading and spans its lines."""
+    """Each outline range starts on its heading and spans its lines."""
     first = run(FIXTURES / "sections.md", start, start)
     assert first.stdout.decode() == heading + "\n"
     span = run(FIXTURES / "sections.md", start, end)
@@ -156,7 +189,7 @@ def test_range_form_matches_numbers():
 
 @pytest.mark.parametrize("start, end, heading", outline())
 def test_outline_range_as_printed(start, end, heading):
-    """Each md-outline range, passed as printed, starts on its heading."""
+    """Each outline range, passed as printed, starts on its heading."""
     result = run(FIXTURES / "sections.md", f"L{start}-L{end}")
     assert result.returncode == 0
     assert result.stdout.decode().split("\n")[0] == heading
@@ -191,7 +224,7 @@ def test_range_checked_before_open(token, message):
 
 @pytest.mark.parametrize("token", ["48", "48-62", "l2-l3", "L2", "L2-3", "L2-L3 "])
 def test_malformed_range(token):
-    """Only md-outline's exact L<start>-L<end> form is a range."""
+    """Only the exact L<start>-L<end> form is a range."""
     result = run(FIXTURES / "crlf.txt", token)
     assert result.returncode == 2
     assert result.stdout == b""
@@ -259,7 +292,7 @@ def test_version_flag():
 
 
 def test_version_alone_is_a_file_name():
-    """A bare version is FILE with no range, as md-outline reads it."""
+    """A bare version is FILE with no range."""
     result = run("version")
     assert result.returncode == 2
     assert result.stdout == b""
